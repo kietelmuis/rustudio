@@ -198,6 +198,9 @@ impl RuppSocket {
     pub fn bind(relay: SocketAddr, rcc: (Ipv4Addr, u16), join_token: Option<[u8; 16]>) -> io::Result<Arc<RuppSocket>> {
         let std = std::net::UdpSocket::bind("0.0.0.0:0")?;
         std.set_nonblocking(true)?;
+        // The default (~212 KiB) overflows while the join is being decoded, and
+        // the lost packets carry the relay's token updates. The OS caps this.
+        let _ = socket2::SockRef::from(&std).set_recv_buffer_size(16 << 20);
         Ok(Arc::new(RuppSocket {
             io: tokio::net::UdpSocket::from_std(std)?,
             relay,
