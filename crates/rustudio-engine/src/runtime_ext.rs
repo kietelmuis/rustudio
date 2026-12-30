@@ -723,7 +723,7 @@ fn box_distance(p: Vec3, h: Vec3) -> f32 {
 /// Pre-caches the canonical `Enum.Material` userdata `Value` for every
 /// SmoothGrid material slot so voxel-array readers avoid per-voxel string,
 /// database, and registry lookups while preserving exact `EnumItem` identity.
-pub(crate) fn material_enum_values(lua: &Lua) -> mlua::Result<[Value; rustudio_core::terrain::MATERIAL_SLOTS]> {
+pub(crate) fn material_enum_values(lua: &Lua) -> mlua::Result<[Value; 64]> {
     let mut out = std::array::from_fn(|_| Value::Nil);
     for (slot, dst) in out.iter_mut().enumerate() {
         if let Some(e) = LEnumItem::from_name("Material", rustudio_core::terrain::material_name(slot as u8)) {
