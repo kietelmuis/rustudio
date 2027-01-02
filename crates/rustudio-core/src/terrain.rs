@@ -97,7 +97,11 @@ pub fn load_custom_materials(terrain: &rbx_dom_weak::Instance) {
     match terrain.properties.get(&rbx_dom_weak::ustr("Materials")) {
         Some(rbx_types::Variant::BinaryString(b)) => set_custom_materials(b.as_ref()),
         Some(rbx_types::Variant::SharedString(s)) => set_custom_materials(s.data()),
-        _ => {}
+        _ => {
+            for b in &CUSTOM_BASE {
+                b.store(0, std::sync::atomic::Ordering::Relaxed);
+            }
+        }
     }
 }
 
@@ -116,13 +120,22 @@ pub fn base_slot(m: u8) -> u8 {
 /// shortcut: one table per process, two open places with different custom
 /// slots would share it; move it into `Voxels` if that matters.
 pub fn set_custom_materials(blob: &[u8]) {
-    let u32_at = |at: usize| Some(u32::from_le_bytes(blob.get(at..at + 4)?.try_into().ok()?) as usize);
+    let u32_at = |at: usize| {
+        let end = at.checked_add(4)?;
+        Some(u32::from_le_bytes(blob.get(at..end)?.try_into().ok()?) as usize)
+    };
     if u32_at(0) != Some(1) {
         return;
     }
-    let (mut at, mut named, mut custom) = (8, Vec::new(), Vec::new());
+    let (mut at, mut named, mut custom) = (8usize, Vec::new(), Vec::new());
     for _ in 0..u32_at(4).unwrap_or(0) {
-        let (Some(slot), Some(settings), Some(len)) = (u32_at(at), blob.get(at + 7..at + 11), u32_at(at + 11)) else {
+        let (Some(s0), Some(s1), Some(l0)) = (at.checked_add(7), at.checked_add(11), at.checked_add(11)) else {
+            return;
+        };
+        let (Some(slot), Some(settings), Some(len)) = (u32_at(at), blob.get(s0..s1), u32_at(l0)) else {
+            return;
+        };
+        let Some(next) = at.checked_add(15).and_then(|n| n.checked_add(len)).filter(|&n| n <= blob.len()) else {
             return;
         };
         if slot < MATERIAL_SLOTS {
@@ -130,7 +143,7 @@ pub fn set_custom_materials(blob: &[u8]) {
         } else if slot < 64 {
             custom.push((slot, settings));
         }
-        at = at.saturating_add(15).saturating_add(len);
+        at = next;
     }
     for b in &CUSTOM_BASE {
         b.store(0, std::sync::atomic::Ordering::Relaxed);
@@ -184,7 +197,7 @@ pub fn material_color(m: u8) -> [u8; 3] {
     if let Some(c) = studio_base_colors().and_then(|t| t.get(material_name(m))) {
         return *c;
     }
-    match m {
+    match base_slot(m) {
         0 => [0, 0, 0],
         1 => [44, 112, 158],   // Water
         2 => [98, 138, 60],    // Grass
@@ -383,6 +396,7 @@ impl Chunk {
     }
 
     fn write(&mut self, mut i: usize, mut n: usize, mat: u8, occ: u8, water: u16) {
+        let mat = mat & 0x3f;
         if mat != 0 {
             self.mat_mask |= 1u64 << mat;
         }
@@ -487,7 +501,7 @@ impl Chunk {
             n -= len;
         }
         if changed {
-            if mat != 0 {
+            if mat != 0 && mat < 64 {
                 self.mat_mask |= 1u64 << mat;
             }
             self.water_bytes |= water != 0;
@@ -517,7 +531,7 @@ impl Chunk {
             }
             match layer {
                 Layer::Same(m, _, w) => {
-                    if *m != 0 {
+                    if *m != 0 && *m < 64 {
                         count += LAYER;
                         mask |= 1u64 << *m;
                     }
@@ -525,7 +539,7 @@ impl Chunk {
                 }
                 Layer::Mixed(l) => {
                     for &m in l.mat.iter() {
-                        if m != 0 {
+                        if m != 0 && m < 64 {
                             count += 1;
                             mask |= 1u64 << m;
                         }
@@ -1812,7 +1826,7 @@ impl Voxels {
                     if let Layer::Same(m, o, w) = c.layers[y] {
                         let (mat, occ) = (m, if m == 0 { 255 } else { o });
                         let wb = if mat != 0 && mat != WATER && occ != 255 { w } else { 0 };
-                        let flag = mat | if occ != 255 { 0x40 } else { 0 } | 0x80;
+                        let flag = (mat & 0x3f) | if occ != 255 { 0x40 } else { 0 } | 0x80;
                         if wb == 0 {
                             if occ != 255 {
                                 let run = [flag, occ, 255u8];
@@ -1836,7 +1850,7 @@ impl Voxels {
                     }
                 }
                 let (mat, occ, wb) = layer_norm_at(&c.layers[y], s);
-                let mut flag = mat;
+                let mut flag = mat & 0x3f;
                 if occ != 255 {
                     flag |= 0x40;
                 }
@@ -4091,7 +4105,9 @@ pub struct TerrainVertex {
 
 /// Palette entry of a material's face (Top 0, Side 1, Bottom 2).
 pub fn palette(material: u8, face: u8) -> u8 {
-    base_slot(material) * 3 + face
+    let m = base_slot(material);
+    let m = if (m as usize) < MATERIAL_SLOTS { m } else { 8 };
+    m * 3 + face
 }
 
 /// Studio's 18 projection axes (its CB2 axisU / axisV tables, 0.7 for the
@@ -6459,6 +6475,9 @@ impl Voxels {
     /// Whether chunk `key` or any chunk in its 3×3×3 neighborhood holds material `mat`.
     #[inline]
     fn has_mat_near(&self, key: [i32; 3], mat: u8) -> bool {
+        if mat >= 64 {
+            return false;
+        }
         let bit = 1u64 << mat;
         for dz in -1..=1 {
             for dy in -1..=1 {

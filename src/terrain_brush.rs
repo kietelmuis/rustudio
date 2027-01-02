@@ -828,7 +828,7 @@ pub fn smooth_region(b_mat: &[u8], b_occ: &[f32], n: [i32; 3], strength: f32) ->
                             }
                         }
                     }
-                    let best = (1..32).max_by_key(|m| count[*m]).filter(|m| count[*m] > 0);
+                    let best = (1..count.len()).max_by_key(|m| count[*m]).filter(|m| count[*m] > 0);
                     mat[i] = best.map_or(0, |m| m as u8);
                 } else if o <= 0.0 {
                     mat[i] = 0;

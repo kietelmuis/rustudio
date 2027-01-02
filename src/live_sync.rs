@@ -912,8 +912,9 @@ pub(crate) fn collect_live_terrain_boxes(
     let mut applied = 0;
     for mut chunk in chunks {
         let authoritative = chunk.runs.is_empty() || matches!(chunk.mode, None | Some(2));
-        // Every slot is kept, known or not: a skipped chunk is a hole in the ground.
-        let selected = authoritative || lods.get(&chunk.origin).is_none_or(|lod| chunk.lod <= *lod);
+        // Every valid 6-bit slot is kept, known or not: a skipped chunk is a hole in the ground.
+        let selected = (authoritative || lods.get(&chunk.origin).is_none_or(|lod| chunk.lod <= *lod))
+            && chunk.runs.iter().all(|run| run.material < 64);
         if !selected {
             continue;
         }
