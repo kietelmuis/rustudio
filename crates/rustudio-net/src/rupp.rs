@@ -199,8 +199,14 @@ impl RuppSocket {
         let std = std::net::UdpSocket::bind("0.0.0.0:0")?;
         std.set_nonblocking(true)?;
         // The default (~212 KiB) overflows while the join is being decoded, and
-        // the lost packets carry the relay's token updates. The OS caps this.
-        let _ = socket2::SockRef::from(&std).set_recv_buffer_size(16 << 20);
+        // the lost packets carry the relay's token updates. macOS/iOS return
+        // ENOBUFS above kern.ipc.maxsockbuf (8 MiB default), so step down.
+        let sock = socket2::SockRef::from(&std);
+        for bytes in [16 << 20, 8 << 20, 4 << 20, 2 << 20, 1 << 20] {
+            if sock.set_recv_buffer_size(bytes).is_ok() {
+                break;
+            }
+        }
         Ok(Arc::new(RuppSocket {
             io: tokio::net::UdpSocket::from_std(std)?,
             relay,
