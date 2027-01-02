@@ -20199,6 +20199,7 @@ mod gles_shader_tests {
             for entry in [
                 "fs_part",
                 "fs_part_enc",
+                "fs_part_enc_cutout",
                 "fs_part_cutout_test",
                 "fs_part_opaque_low",
                 "fs_part_opaque_shadowed",
@@ -20314,6 +20315,7 @@ mod gles_shader_tests {
             for entry in [
                 "fs_part",
                 "fs_part_enc",
+                "fs_part_enc_cutout",
                 "fs_part_cutout_test",
                 "fs_part_opaque_low",
                 "fs_part_opaque_shadowed",
